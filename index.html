@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vitrine 3D</title>
+<meta name="claude:search" content="Protótipo de visualizador de produtos em 3D no navegador. A pessoa gira e aproxima o modelo, troca a cor e o acabamento de cada peça e pode enviar um arquivo STL, GLB ou glTF próprio. Visual claro com fundo quadriculado, navegação em pílula, azul e roxo como destaques. Também conhecido como configurador de produto ou visualizador 3D.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f7f7f4,#0f0f12);--surface:light-dark(#fff,#18181d);--ink:light-dark(#121212,#f1f1ee);--muted:light-dark(#5f6368,#a3a3ab);--line:light-dark(#e6e5e0,#2a2a31);--accent:#3b5bfd;--accent-soft:light-dark(#e8ecff,#1c2350);--violet:#8b5cf6;--violet-soft:light-dark(#ede5ff,#2a1f4a);--radius:20px;--mono:'JetBrains Mono',monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 'Plus Jakarta Sans',system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+::selection{background:var(--violet);color:#fff}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:2px solid var(--violet);outline-offset:3px}
+.wrap{width:min(1240px,calc(100% - 32px));margin:0 auto}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(59,91,253,.5)}70%{box-shadow:0 0 0 10px rgba(59,91,253,0)}100%{box-shadow:0 0 0 0 rgba(59,91,253,0)}}
+@keyframes up{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@keyframes underline{to{transform:scaleX(1)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:16px 0 0;position:relative;z-index:10}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:12px;background:color-mix(in srgb,var(--surface) 80%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:999px;padding:10px 12px 10px 22px}
+.logo{font-weight:800;font-size:1.05rem;display:flex;align-items:center;gap:8px}
+.logo span{width:10px;height:10px;border-radius:50%;background:var(--accent);animation:pulse 2s infinite}
+.logo small{font-weight:500;color:var(--muted);font-size:.85rem}
+.pill{font-family:var(--mono);font-size:.78rem;padding:7px 14px;border-radius:999px;background:var(--violet);color:#fff;white-space:nowrap}
+.intro{display:flex;justify-content:space-between;align-items:end;gap:20px;flex-wrap:wrap;padding:34px 0 22px;animation:up .8s cubic-bezier(.2,.8,.2,1) both}
+.intro h1{font-size:clamp(2rem,4.6vw,3.2rem);line-height:1.05;letter-spacing:-.035em;font-weight:800}
+.hl{position:relative;display:inline-block;color:var(--accent);isolation:isolate}
+.hl::after{content:"";position:absolute;left:0;bottom:.08em;height:.28em;width:100%;background:var(--violet);opacity:.45;z-index:-1;transform:scaleX(0);transform-origin:left;animation:underline .9s .6s cubic-bezier(.7,0,.3,1) forwards}
+.intro p{color:var(--muted);max-width:420px}
+</style>
+<header>
+  <div class="wrap">
+    <nav class="nav" aria-label="Topo">
+      <div class="logo"><span></span>Vitrine 3D <small>· Gabriel Santos</small></div>
+      <span class="pill">Protótipo · MVP</span>
+    </nav>
+  </div>
+</header>
+<div class="wrap intro">
+  <h1>Veja cada ângulo<br>do seu <span class="hl">produto</span>.</h1>
+  <p>Arraste para girar, use a roda ou o gesto de pinça para aproximar e troque as cores peça por peça. Envie um STL ou GLB para ver o seu modelo.</p>
+</div>
+
+<style>
+.app{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;padding-bottom:40px}
+.stage{position:relative;height:min(72vh,680px);min-height:420px;border-radius:28px;border:1px solid var(--line);background:var(--surface);overflow:hidden;animation:up .8s .1s cubic-bezier(.2,.8,.2,1) both}
+.grid-bg{position:absolute;inset:0;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(ellipse at center,#000 25%,transparent 75%);-webkit-mask-image:radial-gradient(ellipse at center,#000 25%,transparent 75%);opacity:.7}
+.blob{position:absolute;border-radius:50%;filter:blur(70px);opacity:.5}
+.b1{width:340px;height:340px;background:light-dark(#c9d3ff,#1f2a6b);top:-90px;right:-70px}
+.b2{width:280px;height:280px;background:light-dark(#ddccff,#3b2470);bottom:-80px;left:-60px}
+#view{position:absolute;inset:0;touch-action:none}
+#view canvas{display:block;width:100%;height:100%;cursor:grab}
+#view canvas:active{cursor:grabbing}
+.tag{position:absolute;top:16px;left:16px;display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);padding:6px 14px 6px 8px;border-radius:999px;font-size:.85rem;font-weight:600;pointer-events:none}
+.tag i{width:14px;height:14px;border-radius:50%;border:2px solid var(--surface);box-shadow:0 0 0 1px var(--line)}
+.hint{position:absolute;top:18px;right:18px;font-family:var(--mono);font-size:.75rem;color:var(--muted);pointer-events:none}
+.tools{position:absolute;left:50%;bottom:16px;translate:-50% 0;display:flex;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px;box-shadow:0 20px 40px -24px rgba(0,0,0,.35)}
+.tool{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;transition:.25s}
+.tool:hover{background:var(--ink);color:var(--bg)}
+.tool.on{background:var(--violet);color:#fff}
+.tool svg{width:19px;height:19px}
+.loading{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--mono);font-size:.85rem;color:var(--muted)}
+.drop{position:absolute;inset:12px;border:2px dashed var(--violet);border-radius:20px;background:color-mix(in srgb,var(--violet-soft) 80%,transparent);display:none;place-items:center;font-weight:700;font-size:1.2rem;color:var(--violet)}
+.stage.over .drop{display:grid}
+@media (max-width:980px){.app{grid-template-columns:1fr}.stage{height:62vh}}
+@media (max-width:600px){.hint{display:none}}
+</style>
+<main class="wrap app">
+  <section class="stage" id="stage" aria-label="Visualizador 3D">
+    <div class="grid-bg"></div><div class="blob b1"></div><div class="blob b2"></div>
+    <div class="loading" id="loading">Carregando o visualizador…</div>
+    <div id="view"></div>
+    <div class="tag" id="tag"><i id="tagDot"></i><span id="tagName">Corpo</span></div>
+    <div class="hint">clique numa peça para selecionar</div>
+    <div class="tools" role="toolbar" aria-label="Controles da câmera">
+      <button class="tool" id="zin" aria-label="Aproximar" title="Aproximar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></svg></button>
+      <button class="tool" id="zout" aria-label="Afastar" title="Afastar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6"/></svg></button>
+      <button class="tool on" id="spin" aria-label="Girar automaticamente" aria-pressed="true" title="Girar automaticamente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></button>
+      <button class="tool" id="reset" aria-label="Recentralizar a câmera" title="Recentralizar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/><circle cx="12" cy="12" r="2.5"/></svg></button>
+      <button class="tool" id="wire" aria-label="Mostrar malha" aria-pressed="false" title="Mostrar malha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg></button>
+    </div>
+    <div class="drop">Solte o arquivo aqui</div>
+  </section>
+
+<style>
+.panel{display:flex;flex-direction:column;gap:14px;animation:up .8s .2s cubic-bezier(.2,.8,.2,1) both}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:22px}
+.card h2{font-size:1rem;font-weight:700;letter-spacing:-.01em;display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px}
+.card h2 small{font-family:var(--mono);font-size:.72rem;font-weight:500;color:var(--muted)}
+.up{display:flex;align-items:center;gap:14px;width:100%;padding:14px;border:1.5px dashed var(--line);border-radius:16px;text-align:left;transition:.25s}
+.up:hover{border-color:var(--violet);background:var(--violet-soft)}
+.up .ic{width:44px;height:44px;flex:none;border-radius:14px;display:grid;place-items:center;background:var(--violet-soft);color:var(--violet);transition:.25s}
+.up:hover .ic{background:var(--violet);color:#fff;transform:rotate(-8deg)}
+.up b{display:block;font-size:.95rem}.up span{font-size:.82rem;color:var(--muted)}
+.meta{display:none;margin-top:12px;font-size:.85rem;color:var(--muted);gap:6px;flex-direction:column}
+.meta.show{display:flex}
+.meta div{display:flex;justify-content:space-between;gap:10px}
+.meta b{color:var(--ink);font-weight:600;font-family:var(--mono);font-size:.8rem;overflow-wrap:anywhere;text-align:right}
+.err{display:none;margin-top:10px;font-size:.85rem;color:#e5484d}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;font-weight:600;font-size:.88rem;border:1px solid var(--ink);transition:.25s}
+.btn:hover{background:var(--ink);color:var(--bg)}
+.btn[hidden]{display:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px;max-height:188px;overflow-y:auto;padding:2px}
+.chip{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);font-size:.86rem;font-weight:500;display:inline-flex;align-items:center;gap:8px;transition:.25s}
+.chip i{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.chip:hover{border-color:var(--ink)}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.sw{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.s{aspect-ratio:1;border-radius:50%;position:relative;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);transition:transform .25s}
+.s:hover{transform:scale(1.08)}
+.s[aria-pressed=true]::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid var(--violet)}
+.custom{display:flex;align-items:center;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line);font-size:.88rem}
+.custom input[type=color]{width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:none;padding:3px;cursor:pointer}
+.custom code{font-family:var(--mono);font-size:.82rem;color:var(--muted);margin-left:auto}
+.seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.seg .chip{justify-content:center}
+.note{font-size:.78rem;color:var(--muted);padding:0 6px}
+</style>
+  <aside class="panel">
+    <div class="card">
+      <h2>Modelo <small id="modelKind">exemplo: caneca</small></h2>
+      <input type="file" id="file" accept=".stl,.glb,.gltf,.bin,.png,.jpg,.jpeg,.webp" multiple hidden>
+      <button class="up" id="pick">
+        <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></span>
+        <span><b>Enviar STL, GLB ou glTF</b><span>Clique ou solte no visualizador. No .gltf, envie junto o .bin e as texturas.</span></span>
+      </button>
+      <div class="err" id="err" role="alert"></div>
+      <div class="meta" id="meta"></div>
+      <div class="row">
+        <button class="btn" id="rot" hidden>Girar 90°</button>
+        <button class="btn" id="sample" hidden>Voltar ao exemplo</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Peça <small id="partCount">3 peças</small></h2>
+      <div class="chips" id="parts"></div>
+    </div>
+
+    <div class="card">
+      <h2>Cor <small id="colorName">Ônix</small></h2>
+      <div class="sw" id="sw"></div>
+      <label class="custom">
+        <input type="color" id="custom" value="#8b5cf6" aria-label="Escolher outra cor">
+        Outra cor
+        <code id="hex">#121212</code>
+      </label>
+      <button class="btn" id="resetPart" hidden style="margin-top:12px;width:100%">Restaurar cor e acabamento originais</button>
+    </div>
+
+    <div class="card">
+      <h2>Acabamento</h2>
+      <div class="seg" id="fin"></div>
+    </div>
+    <p class="note">No GLB/glTF, cada material do arquivo vira uma peça. O STL não guarda cores nem peças, então vira uma peça só. Arquivos com compressão Draco ainda não são lidos.</p>
+  </aside>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/examples/js/loaders/STLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/examples/js/environments/RoomEnvironment.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const COLORS = [
+  ['Ônix','#121212'],['Neve','#f4f4f1'],['Roxo','#8b5cf6'],['Lavanda','#c9b6ff'],['Azul','#3b5bfd'],
+  ['Céu','#7cc4ff'],['Coral','#ff6b5b'],['Mostarda','#f2b63d'],['Sálvia','#8fae8b'],['Grafite','#4a4a52']
+];
+const FINISH = {
+  'Fosco':{roughness:.85,metalness:0,clearcoat:0},
+  'Acetinado':{roughness:.45,metalness:0,clearcoat:.3},
+  'Brilhante':{roughness:.12,metalness:0,clearcoat:1},
+  'Metálico':{roughness:.28,metalness:1,clearcoat:0}
+};
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = (v, d = 1) => v.toLocaleString('pt-BR', {maximumFractionDigits:d});
+
+if (!window.THREE || !THREE.OrbitControls || !THREE.STLLoader || !THREE.GLTFLoader) {
+  $('#loading').textContent = 'Não foi possível carregar o Three.js.';
+} else {
+  $('#loading').remove();
+  const view = $('#view'), stage = $('#stage');
+  const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  view.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const pm = new THREE.PMREMGenerator(renderer);
+  if (THREE.RoomEnvironment) scene.environment = pm.fromScene(new THREE.RoomEnvironment(), .04).texture;
+  else scene.add(new THREE.AmbientLight(0xffffff, .6));
+
+  const cam = new THREE.PerspectiveCamera(38, 1, .01, 100);
+  const ctl = new THREE.OrbitControls(cam, renderer.domElement);
+  ctl.enableDamping = true; ctl.dampingFactor = .08;
+  ctl.minDistance = 1.4; ctl.maxDistance = 9;
+  ctl.maxPolarAngle = Math.PI * .92;
+  ctl.autoRotate = true; ctl.autoRotateSpeed = 1.4;
+
+  const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+  sun.position.set(3, 6, 2.5); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 6;
+  Object.assign(sun.shadow.camera, {left:-3, right:3, top:3, bottom:-3, near:.5, far:20});
+  scene.add(sun, new THREE.HemisphereLight(0xffffff, 0x8b5cf6, .35));
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(5, 64), new THREE.ShadowMaterial({opacity:.16}));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+  scene.add(ground);
+
+  const holder = new THREE.Group();
+  scene.add(holder);
+
+  // Each part: {name, meshes:[], mats:[], color, fin, orig?, em:[]}
+  let parts = [], sel = 0, home = null;
+
+  const mat = (hex, fin) => new THREE.MeshPhysicalMaterial({color:new THREE.Color(hex), side:THREE.DoubleSide, ...FINISH[fin]});
+  const hexOf = m => '#' + m.color.getHexString();
+  const part = (name, meshes, mats, color, fin, orig) => ({name, meshes, mats, color, fin, orig, em:mats.map(m => m.emissive ? m.emissive.clone() : null)});
+
+  function mug() {
+    const V = THREE.Vector2, g = new THREE.Group();
+    const outer = new THREE.LatheGeometry([new V(0,0),new V(.46,0),new V(.5,.04),new V(.52,.5),new V(.55,1.08),new V(.535,1.12),new V(.515,1.12)], 96);
+    const inner = new THREE.LatheGeometry([new V(.515,1.12),new V(.5,1.08),new V(.47,.16),new V(.42,.12),new V(0,.12)].reverse(), 96);
+    const handle = new THREE.TorusGeometry(.3, .065, 32, 64, Math.PI);
+    const list = [
+      ['Corpo', outer, '#121212', 'Acetinado'],
+      ['Interior', inner, '#f4f4f1', 'Brilhante'],
+      ['Alça', handle, '#8b5cf6', 'Acetinado']
+    ].map(([name, geo, color, fin]) => {
+      const m = new THREE.Mesh(geo, mat(color, fin));
+      m.castShadow = true; m.receiveShadow = true;
+      if (name === 'Alça') { m.rotation.z = -Math.PI / 2; m.scale.set(1, 1.15, 1); m.position.set(.52, .6, 0); }
+      g.add(m);
+      return part(name, [m], [m.material], color, fin);
+    });
+    return {group:g, list};
+  }
+
+  function fit() {
+    const obj = holder.children[0];
+    obj.scale.set(1, 1, 1); obj.position.set(0, 0, 0);
+    holder.updateMatrixWorld(true);
+    const size = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
+    obj.scale.setScalar(1.6 / (Math.max(size.x, size.y, size.z) || 1));
+    holder.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(obj), c = b.getCenter(new THREE.Vector3());
+    obj.position.set(-c.x, -b.min.y, -c.z);
+    const h = b.max.y - b.min.y;
+    ctl.target.set(0, h / 2, 0);
+    home = {pos:new THREE.Vector3(2.7, h / 2 + 1.4, 3.3), tgt:ctl.target.clone()};
+    cam.position.copy(home.pos);
+    ctl.update();
+  }
+
+  function dispose(root) {
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      o.geometry.dispose();
+      [].concat(o.material).forEach(m => {
+        ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap'].forEach(k => m[k] && m[k].dispose());
+        m.dispose();
+      });
+    });
+  }
+
+  function setModel(obj, list) {
+    holder.children.slice().forEach(c => { holder.remove(c); dispose(c); });
+    holder.add(obj);
+    parts = list; sel = 0;
+    const w = $('#wire'); w.classList.remove('on'); w.setAttribute('aria-pressed', false);
+    fit(); renderParts(); syncUI();
+  }
+
+  function showMeta(rows, kind, canRotate) {
+    $('#meta').innerHTML = rows.map(([k, v]) => `<div>${esc(k)} <b>${esc(v)}</b></div>`).join('');
+    $('#meta').classList.add('show');
+    $('#modelKind').textContent = kind;
+    $('#rot').hidden = !canRotate;
+    $('#sample').hidden = false;
+  }
+
+  function fail(msg) {
+    const e = $('#err'); e.textContent = msg; e.style.display = 'block';
+  }
+
+  function loadSample() {
+    const {group, list} = mug();
+    setModel(group, list);
+    $('#modelKind').textContent = 'exemplo: caneca';
+    $('#meta').classList.remove('show');
+    $('#rot').hidden = $('#sample').hidden = true;
+  }
+
+  const read = (file, how) => new Promise((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result); r.onerror = () => no(r.error);
+    r[how](file);
+  });
+
+  async function loadFiles(list) {
+    $('#err').style.display = 'none';
+    const files = [...list];
+    const main = files.find(f => /\.(glb|gltf)$/i.test(f.name)) || files.find(f => /\.stl$/i.test(f.name));
+    if (!main) return fail('Envie um arquivo .stl, .glb ou .gltf.');
+    try {
+      if (/\.stl$/i.test(main.name)) loadSTL(main, await read(main, 'readAsArrayBuffer'));
+      else await loadGLTF(main, files);
+    } catch (e) {
+      fail(String(e && e.message || e).includes('DRACO')
+        ? 'Esse GLB usa compressão Draco, que o protótipo ainda não lê. Exporte sem Draco e tente de novo.'
+        : 'Não consegui ler esse arquivo. Confira se ele não está corrompido.');
+    }
+  }
+
+  function loadSTL(file, buf) {
+    const geo = new THREE.STLLoader().parse(buf);
+    if (!geo.attributes.position || !geo.attributes.position.count) throw new Error('vazio');
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    const sz = geo.boundingBox.getSize(new THREE.Vector3());
+    const prev = parts[sel] || {color:'#8b5cf6', fin:'Acetinado'};
+    const color = prev.color, fin = prev.fin || 'Acetinado';
+    const m = new THREE.Mesh(geo, mat(color, fin));
+    m.castShadow = true; m.receiveShadow = true;
+    m.rotation.x = -Math.PI / 2;
+    const g = new THREE.Group(); g.add(m);
+    setModel(g, [part('Modelo', [m], [m.material], color, fin)]);
+    showMeta([
+      ['Arquivo', file.name],
+      ['Triângulos', num(Math.round(geo.attributes.position.count / 3), 0)],
+      ['Medidas', [sz.x, sz.y, sz.z].map(v => num(v)).join(' × ') + ' mm']
+    ], 'seu arquivo STL', true);
+  }
+
+  async function loadGLTF(main, files) {
+    // A .gltf can point to .bin and image files: serve the ones the user sent as blob URLs.
+    const urls = {}, made = [];
+    files.forEach(f => { const u = URL.createObjectURL(f); urls[f.name.toLowerCase()] = u; made.push(u); });
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier(u => {
+      if (/^(data|blob):/.test(u)) return u;
+      const name = decodeURIComponent(u.split(/[\\/]/).pop().split(/[?#]/)[0]).toLowerCase();
+      return urls[name] || u;
+    });
+    const isGlb = /\.glb$/i.test(main.name);
+    const data = await read(main, isGlb ? 'readAsArrayBuffer' : 'readAsText');
+    let gltf;
+    try {
+      gltf = await new Promise((ok, no) => new THREE.GLTFLoader(manager).parse(data, '', ok, no));
+    } finally {
+      setTimeout(() => made.forEach(u => URL.revokeObjectURL(u)), 4000);
+    }
+    const root = gltf.scene || gltf.scenes[0];
+    const byMat = new Map();
+    let tris = 0, meshCount = 0;
+    root.traverse(o => {
+      if (o.isLight) o.visible = false;
+      if (!o.isMesh) return;
+      meshCount++;
+      o.castShadow = true; o.receiveShadow = true;
+      const g = o.geometry;
+      tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
+      [].concat(o.material).forEach(m => {
+        if (!byMat.has(m.uuid)) byMat.set(m.uuid, {m, meshes:[]});
+        byMat.get(m.uuid).meshes.push(o);
+      });
+    });
+    if (!byMat.size) throw new Error('sem malhas');
+    root.updateMatrixWorld(true);
+    const sz = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
+    const seen = {};
+    const list = [...byMat.values()].map(({m, meshes}, i) => {
+      let name = (m.name || meshes[0].name || `Peça ${i + 1}`).replace(/[_.-]+/g, ' ').trim();
+      seen[name] = (seen[name] || 0) + 1;
+      if (seen[name] > 1) name += ` ${seen[name]}`;
+      const orig = {roughness:m.roughness, metalness:m.metalness, clearcoat:m.clearcoat || 0, color:hexOf(m)};
+      return part(name, meshes, [m], hexOf(m), 'Original', orig);
+    });
+    const g = new THREE.Group(); g.add(root);
+    setModel(g, list);
+    showMeta([
+      ['Arquivo', main.name],
+      ['Peças', `${list.length} ${list.length === 1 ? 'material' : 'materiais'} · ${meshCount} malhas`],
+      ['Triângulos', num(Math.round(tris), 0)],
+      ['Medidas', [sz.x, sz.y, sz.z].map(v => num(v * 1000)).join(' × ') + ' mm']
+    ], 'seu arquivo glTF', false);
+  }
+
+  function renderParts() {
+    $('#parts').innerHTML = parts.map((p, i) =>
+      `<button class="chip" data-i="${i}" aria-pressed="${i === sel}"><i style="background:${esc(p.color)}"></i>${esc(p.name)}</button>`).join('');
+    $('#partCount').textContent = parts.length > 1 ? `${parts.length} peças` : 'peça única';
+  }
+
+  function syncUI() {
+    const p = parts[sel]; if (!p) return;
+    const named = COLORS.find(c => c[1].toLowerCase() === p.color.toLowerCase());
+    $('#colorName').textContent = named ? named[0] : (p.orig && p.color === p.orig.color ? 'Original' : 'Personalizada');
+    $('#hex').textContent = p.color.toUpperCase();
+    $('#custom').value = p.color;
+    $('#tagName').textContent = p.name;
+    $('#tagDot').style.background = p.color;
+    const fins = (p.orig ? ['Original'] : []).concat(Object.keys(FINISH));
+    $('#fin').innerHTML = fins.map(f => `<button class="chip" data-f="${f}" aria-pressed="${f === p.fin}">${f}</button>`).join('');
+    $('#resetPart').hidden = !p.orig;
+    document.querySelectorAll('#sw .s').forEach(b => b.setAttribute('aria-pressed', b.dataset.c.toLowerCase() === p.color.toLowerCase()));
+    document.querySelectorAll('#parts .chip').forEach((b, i) => { b.setAttribute('aria-pressed', i === sel); b.querySelector('i').style.background = parts[i].color; });
+  }
+
+  const glow = new THREE.Color(.35, .2, .6);
+  function select(i) {
+    if (i < 0) return;
+    sel = i; syncUI();
+    const p = parts[i], t0 = performance.now();
+    (function flash(now) {
+      const k = Math.max(0, 1 - (now - t0) / 600);
+      p.mats.forEach((m, j) => { if (m.emissive) m.emissive.copy(p.em[j]).add(glow.clone().multiplyScalar(k)); });
+      if (k > 0) requestAnimationFrame(flash);
+    })(t0);
+    const chip = document.querySelector(`#parts .chip[data-i="${i}"]`);
+    if (chip) chip.scrollIntoView({block:'nearest', inline:'nearest'});
+  }
+
+  function setColor(hex) {
+    const p = parts[sel]; p.color = hex;
+    p.mats.forEach(m => m.color.set(hex));
+    syncUI();
+  }
+
+  function setFinish(f) {
+    const p = parts[sel]; p.fin = f;
+    const v = f === 'Original' ? p.orig : FINISH[f];
+    p.mats.forEach(m => {
+      if ('roughness' in m) m.roughness = v.roughness;
+      if ('metalness' in m) m.metalness = v.metalness;
+      if ('clearcoat' in m) m.clearcoat = v.clearcoat;
+      m.needsUpdate = true;
+    });
+    syncUI();
+  }
+
+  $('#sw').innerHTML = COLORS.map(([n, c]) => `<button class="s" data-c="${c}" style="background:${c}" aria-label="${n}" title="${n}"></button>`).join('');
+
+  $('#sw').addEventListener('click', e => { const b = e.target.closest('.s'); if (b) setColor(b.dataset.c); });
+  $('#fin').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) setFinish(b.dataset.f); });
+  $('#parts').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) select(+b.dataset.i); });
+  $('#custom').addEventListener('input', e => setColor(e.target.value));
+  $('#resetPart').addEventListener('click', () => { const p = parts[sel]; setColor(p.orig.color); setFinish('Original'); renderParts(); syncUI(); });
+
+  $('#pick').addEventListener('click', () => $('#file').click());
+  $('#file').addEventListener('change', e => { if (e.target.files.length) loadFiles(e.target.files); e.target.value = ''; });
+  $('#sample').addEventListener('click', loadSample);
+  $('#rot').addEventListener('click', () => { parts[0].meshes[0].rotation.x += Math.PI / 2; fit(); });
+
+  let depth = 0;
+  stage.addEventListener('dragenter', e => { e.preventDefault(); depth++; stage.classList.add('over'); });
+  stage.addEventListener('dragover', e => e.preventDefault());
+  stage.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; stage.classList.remove('over'); } });
+  stage.addEventListener('drop', e => {
+    e.preventDefault(); depth = 0; stage.classList.remove('over');
+    if (e.dataTransfer.files.length) loadFiles(e.dataTransfer.files);
+  });
+
+  const dolly = f => {
+    const d = cam.position.clone().sub(ctl.target).multiplyScalar(f);
+    d.setLength(THREE.MathUtils.clamp(d.length(), ctl.minDistance, ctl.maxDistance));
+    cam.position.copy(ctl.target).add(d);
+  };
+  $('#zin').addEventListener('click', () => dolly(.8));
+  $('#zout').addEventListener('click', () => dolly(1.25));
+  $('#reset').addEventListener('click', () => { if (home) { cam.position.copy(home.pos); ctl.target.copy(home.tgt); } });
+  $('#spin').addEventListener('click', e => {
+    ctl.autoRotate = !ctl.autoRotate;
+    e.currentTarget.classList.toggle('on', ctl.autoRotate);
+    e.currentTarget.setAttribute('aria-pressed', ctl.autoRotate);
+  });
+  $('#wire').addEventListener('click', e => {
+    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+    parts.forEach(p => p.mats.forEach(m => m.wireframe = on));
+    e.currentTarget.classList.toggle('on', on);
+    e.currentTarget.setAttribute('aria-pressed', on);
+  });
+
+  const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+  let down = null;
+  renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener('pointerup', e => {
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+    const r = renderer.domElement.getBoundingClientRect();
+    ptr.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+    ray.setFromCamera(ptr, cam);
+    const hit = ray.intersectObjects(holder.children, true).find(h => h.object.isMesh && h.object.visible);
+    if (!hit) return;
+    const m = Array.isArray(hit.object.material) ? hit.object.material[hit.face ? hit.face.materialIndex : 0] : hit.object.material;
+    select(parts.findIndex(p => p.mats.includes(m)));
+  });
+
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    ctl.autoRotate = false; $('#spin').classList.remove('on'); $('#spin').setAttribute('aria-pressed', false);
+  }
+
+  const resize = () => {
+    const w = view.clientWidth, h = view.clientHeight;
+    renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+  };
+  const ro = new ResizeObserver(resize); ro.observe(view);
+
+  loadSample();
+  resize();
+  renderer.setAnimationLoop(() => { ctl.update(); renderer.render(scene, cam); });
+}
+}
+</script>
+</body>
+</html>
